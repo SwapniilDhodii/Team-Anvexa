@@ -1,0 +1,80 @@
+[
+  {
+    "id": "T01",
+    "input": "Build a modern website quickly.",
+    "expected": {
+      "ok": true,
+      "confirmed": ["Website"],
+      "confirmedExclusions": [],
+      "unclear": ["modern", "quickly"],
+      "missingDecisions": ["PAGES", "FEATURES", "CONTENT", "BUDGET", "REVISIONS", "DONE"]
+    }
+  },
+  { "id": "T02", "pending": true },
+  {
+    "id": "T03",
+    "input": "Build a modern website quickly. It should have a contact form. No login needed.",
+    "expected": {
+      "ok": true,
+      "confirmed": ["Website", "Contact form"],
+      "confirmedExclusions": ["Login: not required"],
+      "unclear": ["modern", "quickly"],
+      "missingDecisions": ["PAGES", "CONTENT", "BUDGET", "REVISIONS", "DONE"]
+    }
+  },
+  { "id": "T04", "pending": true },
+  { "id": "T05", "pending": true },
+  { "id": "T06", "pending": true },
+  { "id": "T07", "pending": true },
+  { "id": "T08", "pending": true },
+  { "id": "T09", "pending": true },
+  { "id": "T10", "pending": true },
+  { "id": "T11", "pending": true },
+  { "id": "T12", "pending": true },
+  { "id": "T13", "pending": true },
+  { "id": "T14", "pending": true },
+  {
+    "id": "T15",
+    "input": "",
+    "expected": {
+      "ok": false,
+      "message": "Paste a client request to begin."
+    }
+  },
+  { "id": "T16", "pending": true },
+  { "id": "T17", "pending": true },
+  { "id": "T18", "pending": true },
+  { "id": "T19", "pending": true },
+  { "id": "T20", "pending": true },
+  { "id": "T21", "pending": true },
+  { "id": "T22", "pending": true },
+  { "id": "T23", "pending": true },
+  {
+    "id": "T24",
+    "input": "No blog, no shop, no login.",
+    "expected": {
+      "ok": true,
+      "confirmed": [],
+      "confirmedExclusions": [
+        "Blog: not required",
+        "Payment: not required",
+        "Login: not required"
+      ],
+      "unclear": [],
+      "missingDecisions": [
+        "DELIVERABLE",
+        "PAGES",
+        "CONTENT",
+        "STYLE",
+        "DEADLINE",
+        "BUDGET",
+        "REVISIONS",
+        "DONE"
+      ]
+    }
+  },
+  { "id": "T25", "pending": true },
+  { "id": "T26", "pending": true },
+  { "id": "T27", "pending": true },
+  { "id": "T28", "pending": true }
+]
