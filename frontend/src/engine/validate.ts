@@ -36,3 +36,42 @@ export function validateInput(text: string): ValidationResult {
 
   return { ok: false, message: VALIDATION_MESSAGES.tooShort };
 }
+
+function validateBoundedShortText(
+  text: string,
+  emptyMessage: string,
+  tooLongMessage: string
+): ValidationResult {
+  if (text.trim().length === 0) {
+    return { ok: false, message: emptyMessage };
+  }
+
+  if (text.length > MAX_INPUT_CHARS) {
+    return { ok: false, message: tooLongMessage };
+  }
+
+  return { ok: true, message: null };
+}
+
+/**
+ * Validates pasted client replies (Section 5B / 7).
+ * Allows concise 1-2 word answers while enforcing non-empty text and the 20,000-char limit.
+ */
+export function validateReplyInput(text: string): ValidationResult {
+  return validateBoundedShortText(
+    text,
+    VALIDATION_MESSAGES.replyEmpty,
+    VALIDATION_MESSAGES.replyTooLong
+  );
+}
+
+/**
+ * Validates pasted follow-up messages for Change Check (Section 5C / 7).
+ */
+export function validateMessageInput(text: string): ValidationResult {
+  return validateBoundedShortText(
+    text,
+    VALIDATION_MESSAGES.messageEmpty,
+    VALIDATION_MESSAGES.messageTooLong
+  );
+}

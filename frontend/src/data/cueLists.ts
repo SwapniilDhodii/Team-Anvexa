@@ -333,7 +333,11 @@ export const DONE_PHRASES: string[] = [
 export const VALIDATION_MESSAGES = {
   empty: "Paste a client request to begin.",
   tooShort: "That looks too short to analyse. Paste the full request (at least 3 words).",
-  tooLong: "That is too long (limit 20,000 characters). Please shorten it. Nothing was cut off."
+  tooLong: "That is too long (limit 20,000 characters). Please shorten it. Nothing was cut off.",
+  replyEmpty: "Paste the client's reply text above, then press Check reply.",
+  replyTooLong: "That reply is too long (limit 20,000 characters). Please shorten it. Nothing was cut off.",
+  messageEmpty: "Paste a follow-up client message above, then press Check message.",
+  messageTooLong: "That message is too long (limit 20,000 characters). Please shorten it. Nothing was cut off."
 } as const;
 
 export const NOTICE_MESSAGES = {

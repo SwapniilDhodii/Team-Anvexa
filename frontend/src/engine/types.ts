@@ -3,7 +3,20 @@
 
 export type Label = "confirmed" | "unclear" | "missing";
 
-export type Origin = "client_request" | "user_edit";
+export type Origin =
+  | "client_request"
+  | "user_edit"
+  | "client_reply"
+  | "client_followup"
+  | "ai_suggestion";
+
+export type TextId = "request" | `reply-${number}` | `message-${number}`;
+
+export interface SourceTextEntry {
+  id: TextId;
+  label: string;
+  text: string;
+}
 
 export type DecisionId =
   | "DELIVERABLE"
@@ -27,9 +40,23 @@ export type FlagType =
   | "pronoun"
   | "contradiction";
 
+export type RiskLevel = "high" | "medium" | "low";
+
+export interface RiskReason {
+  code: string;
+  text: string;
+}
+
+export interface ItemRisk {
+  level: RiskLevel;
+  reasons: RiskReason[];
+  setByUser: boolean;
+}
+
 export interface Span {
   start: number;
   end: number;
+  textId?: TextId;
 }
 
 export interface Flag {
@@ -72,6 +99,7 @@ export interface Item {
   aiNote: string | null;
   note: string;
   dismissed: boolean;
+  risk: ItemRisk | null;
 }
 
 export interface Question {
@@ -80,6 +108,64 @@ export interface Question {
   itemId: string | null;
   text: string;
   priority: number;
+  riskLevel: RiskLevel | null;
+  riskReasons: RiskReason[];
+}
+
+export interface ReplyProposal {
+  id: string;
+  questionId: string;
+  decision: DecisionId;
+  proposedItem: Item;
+  replyTextId: TextId;
+  status: "pending" | "accepted" | "rejected";
+  note: string;
+}
+
+export type ChangeFindingKind = "new" | "conflicts" | "modifies" | "repeats" | "unclear";
+
+export interface ChangeFinding {
+  id: string;
+  kind: ChangeFindingKind;
+  newItem: Item;
+  relatedItemId: string | null;
+  explanation: string;
+  status: "pending" | "accepted" | "dismissed";
+}
+
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  text: string;
+  seq: number;
+}
+
+export type ProposalKind =
+  | "add_requirement"
+  | "reword"
+  | "mark_exclusion"
+  | "add_question"
+  | "flag_for_review";
+
+export interface Proposal {
+  id: string;
+  kind: ProposalKind;
+  decision: DecisionId | null;
+  content: string;
+  reason: string;
+  relatedItemId: string | null;
+  quote: string | null;
+  status: "pending" | "accepted" | "rejected";
+}
+
+export interface HistoryEntry {
+  seq: number;
+  kind: "reply_accepted" | "change_accepted" | "user_edit";
+  itemId: string;
+  before: Item | null;
+  after: Item;
 }
 
 export interface AnalysisResult {
@@ -87,6 +173,7 @@ export interface AnalysisResult {
   message: string | null;
   mode: AnalysisMode;
   originalText: string;
+  texts: SourceTextEntry[];
   items: Item[];
   questions: Question[];
   checks: {

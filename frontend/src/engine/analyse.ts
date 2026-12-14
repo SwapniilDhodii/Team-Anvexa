@@ -1,13 +1,25 @@
 import { NOTICE_MESSAGES } from "../data/cueLists";
 import { detectCues } from "./cues";
 import { extractAll, type ExtractedCandidate } from "./extractors/index";
+import { verifyItemQuoteInTexts } from "./invariants";
 import { labelCandidates } from "./label";
 import { applyMeaningFlags, evaluateAiCandidates, type FlaggedCandidate } from "./meaningFlags";
 import { addMissingDecisions } from "./missing";
 import { buildQuestions } from "./questions";
 import { runQuoteCheck } from "./quoteCheck";
+import { applyRiskRanking } from "./risk";
 import { segmentText } from "./segment";
-import type { AnalysisMode, AnalysisResult, Candidate, DecisionId, Item, Span } from "./types";
+import type {
+  AnalysisMode,
+  AnalysisResult,
+  Candidate,
+  DecisionId,
+  Item,
+  Origin,
+  SourceTextEntry,
+  Span,
+  TextId
+} from "./types";
 import { validateInput } from "./validate";
 
 const VALID_DECISIONS = new Set<DecisionId>([
@@ -22,27 +34,23 @@ const VALID_DECISIONS = new Set<DecisionId>([
   "DONE"
 ]);
 
-function verifyItemQuote(originalText: string, item: Item): boolean {
-  if (item.quote === null || item.spans.length === 0) {
-    return false;
-  }
-  if (item.spans.length === 1) {
-    const s = item.spans[0];
-    return (
-      s.start >= 0 &&
-      s.end <= originalText.length &&
-      s.start < s.end &&
-      originalText.slice(s.start, s.end) === item.quote
-    );
-  }
-  // Contradiction items hold multiple verified spans whose slices appear inside item.quote.
-  return item.spans.every((s) => {
-    if (s.start < 0 || s.end > originalText.length || s.start >= s.end) {
-      return false;
-    }
-    const slice = originalText.slice(s.start, s.end);
-    return slice.length > 0 && item.quote !== null && item.quote.includes(slice);
-  });
+function buildRequestTexts(text: string): SourceTextEntry[] {
+  return [{ id: "request", label: "Client request", text }];
+}
+
+function attachOriginAndTextId(
+  items: Item[],
+  textId: TextId,
+  origin: Origin
+): Item[] {
+  return items.map((item) => ({
+    ...item,
+    origin,
+    spans:
+      textId === "request"
+        ? item.spans
+        : item.spans.map((span) => ({ ...span, textId }))
+  }));
 }
 
 function spansOverlap(a: Span, b: Span): boolean {
@@ -91,6 +99,7 @@ function buildValidationFailureResult(text: string, message: string | null, mode
     message,
     mode,
     originalText: text,
+    texts: buildRequestTexts(text),
     items: [],
     questions: [],
     checks: { quotesFound: 0, quotesTotal: 0, downgraded: 0, rejectedCandidates: 0 },
@@ -117,8 +126,9 @@ function finalizeResult(
     missing: activeItems.filter((item) => item.label === "missing").length
   };
 
+  const texts = buildRequestTexts(text);
   const quotedItems = itemsWithMissing.filter((item) => item.quote !== null);
-  const quotesFound = quotedItems.filter((item) => verifyItemQuote(text, item)).length;
+  const quotesFound = quotedItems.filter((item) => verifyItemQuoteInTexts(texts, item)).length;
   const notices = buildNotices(rulesCandidates, itemsWithMissing);
 
   return {
@@ -126,6 +136,7 @@ function finalizeResult(
     message: null,
     mode,
     originalText: text,
+    texts,
     items: itemsWithMissing,
     questions,
     checks: {
@@ -139,10 +150,179 @@ function finalizeResult(
   };
 }
 
+export interface SourceExtractionResult {
+  mode: AnalysisMode;
+  items: Item[];
+  rulesExtracted: ExtractedCandidate[];
+  downgraded: number;
+  rejectedCandidates: number;
+}
+
+/**
+ * Shared pure extraction pipeline used for request text, client replies, and follow-ups:
+ * segment -> cues -> rules & optional AI candidate exact-match -> Check B meaning flags ->
+ * 7 label rules -> post-merge quote check against THAT source text -> Guess-Risk evaluation.
+ * AI never assigns labels or risk directly.
+ */
+export function extractItemsForSourceText(
+  text: string,
+  options: {
+    textId?: TextId;
+    origin?: Origin;
+    candidates?: Candidate[];
+  } = {}
+): SourceExtractionResult {
+  const textId = options.textId ?? "request";
+  const origin = options.origin ?? "client_request";
+  const candidates = options.candidates;
+  const hasAi = candidates !== undefined;
+  const sourceTexts: SourceTextEntry[] = [{ id: textId, label: textId, text }];
+
+  const sentences = segmentText(text);
+  const cues = detectCues(text, sentences);
+  const rulesExtracted = extractAll(text, sentences, cues);
+  const rulesQuoteChecked = runQuoteCheck(text, rulesExtracted);
+  const rulesFlagged = applyMeaningFlags(
+    text,
+    sentences,
+    cues,
+    rulesQuoteChecked.candidates
+  );
+  const rulesItems = attachOriginAndTextId(labelCandidates(rulesFlagged), textId, origin);
+
+  if (!hasAi) {
+    let totalDowngraded = rulesQuoteChecked.downgraded;
+    const verifiedRulesItems = rulesItems.map((item) => {
+      if (item.quote === null || textId === "request") {
+        return item;
+      }
+      if (!verifyItemQuoteInTexts(sourceTexts, item)) {
+        totalDowngraded += 1;
+        return {
+          ...item,
+          label: "unclear" as const,
+          isExclusion: false,
+          reason: "Quote check failed; downgraded to Unclear."
+        };
+      }
+      return item;
+    });
+
+    return {
+      mode: "rules_only",
+      items: applyRiskRanking(verifiedRulesItems),
+      rulesExtracted,
+      downgraded: totalDowngraded,
+      rejectedCandidates: 0
+    };
+  }
+
+  // Locate each AI candidate quote by exact case-sensitive match in `text`.
+  let rejectedCandidates = 0;
+  const locatedCandidates: FlaggedCandidate[] = [];
+
+  for (const candidate of candidates) {
+    const span = locateExactCandidateSpan(text, candidate);
+    if (span === null) {
+      rejectedCandidates += 1;
+      continue;
+    }
+
+    const aiNote =
+      candidate.explanation.trim().length > 0 ? candidate.explanation.trim() : null;
+    locatedCandidates.push({
+      decision: candidate.decision,
+      category: candidate.category || "feature",
+      isExclusion: false,
+      title: candidate.title.trim() || candidate.quote,
+      quote: candidate.quote,
+      spans: [span],
+      reason: `Candidate quote located in original text: "${candidate.quote}".`,
+      flags: [],
+      followUp: null,
+      source: "ai",
+      aiNote
+    });
+  }
+
+  const flaggedAiCandidates = evaluateAiCandidates(text, sentences, cues, locatedCandidates);
+  const aiItems = attachOriginAndTextId(
+    labelCandidates(flaggedAiCandidates).map((item) => ({
+      ...item,
+      source: "ai" as const
+    })),
+    textId,
+    origin
+  );
+
+  const mergedItems: Item[] = rulesItems.map((item) => ({ ...item }));
+
+  for (const aiItem of aiItems) {
+    const matchingRulesItem = mergedItems.find(
+      (r) =>
+        r.source === "rules" &&
+        r.decision === aiItem.decision &&
+        spanListsOverlap(r.spans, aiItem.spans)
+    );
+    if (matchingRulesItem) {
+      if (aiItem.aiNote && matchingRulesItem.aiNote === null) {
+        matchingRulesItem.aiNote = aiItem.aiNote;
+      }
+      continue;
+    }
+
+    const duplicateAiItem = mergedItems.find(
+      (m) =>
+        m.source === "ai" &&
+        m.decision === aiItem.decision &&
+        spanListsOverlap(m.spans, aiItem.spans)
+    );
+    if (duplicateAiItem) {
+      if (aiItem.aiNote && duplicateAiItem.aiNote === null) {
+        duplicateAiItem.aiNote = aiItem.aiNote;
+      }
+      continue;
+    }
+
+    mergedItems.push(aiItem);
+  }
+
+  mergedItems.sort((a, b) => (a.spans[0]?.start ?? 0) - (b.spans[0]?.start ?? 0));
+  const indexedMerged: Item[] = mergedItems.map((item, idx) => ({
+    ...item,
+    id: `I${idx + 1}`
+  }));
+
+  let totalDowngraded = rulesQuoteChecked.downgraded;
+  const quoteVerifiedMerged = indexedMerged.map((item) => {
+    if (item.quote === null) {
+      return item;
+    }
+    if (!verifyItemQuoteInTexts(sourceTexts, item)) {
+      totalDowngraded += 1;
+      return {
+        ...item,
+        label: "unclear" as const,
+        isExclusion: false,
+        reason: "Quote check failed after merge; downgraded to Unclear."
+      };
+    }
+    return item;
+  });
+
+  return {
+    mode: "ai_assisted",
+    items: applyRiskRanking(quoteVerifiedMerged),
+    rulesExtracted,
+    downgraded: totalDowngraded,
+    rejectedCandidates
+  };
+}
+
 /**
  * Pure, deterministic rules-only analysis pipeline (Section 9):
  * validate -> segment -> detect cues -> extract -> quote check ->
- * meaning flags -> label -> missing-decision pass -> questions -> counts & notices.
+ * meaning flags -> label -> missing-decision pass -> risk -> questions -> counts & notices.
  */
 export function analyse(text: string): AnalysisResult {
   const validation = validateInput(text);
@@ -150,15 +330,20 @@ export function analyse(text: string): AnalysisResult {
     return buildValidationFailureResult(text, validation.message, "rules_only");
   }
 
-  const sentences = segmentText(text);
-  const cues = detectCues(text, sentences);
-  const candidates = extractAll(text, sentences, cues);
-  const quoteChecked = runQuoteCheck(text, candidates);
-  const flagged = applyMeaningFlags(text, sentences, cues, quoteChecked.candidates);
-  const labeled = labelCandidates(flagged);
-  const items = addMissingDecisions(labeled);
+  const extracted = extractItemsForSourceText(text, {
+    textId: "request",
+    origin: "client_request"
+  });
+  const items = applyRiskRanking(addMissingDecisions(extracted.items));
 
-  return finalizeResult(text, "rules_only", items, candidates, quoteChecked.downgraded, 0);
+  return finalizeResult(
+    text,
+    "rules_only",
+    items,
+    extracted.rulesExtracted,
+    extracted.downgraded,
+    0
+  );
 }
 
 // DECISION NEEDED: quote matching strictness for AI candidates.
@@ -209,112 +394,23 @@ export function analyseWithCandidates(text: string, candidates: Candidate[]): An
     return buildValidationFailureResult(text, validation.message, "ai_assisted");
   }
 
-  // 2. Locate each candidate quote by exact, case-sensitive match; reject mismatches.
-  let rejectedCandidates = 0;
-  const locatedCandidates: FlaggedCandidate[] = [];
-
-  for (const candidate of candidates) {
-    const span = locateExactCandidateSpan(text, candidate);
-    if (span === null) {
-      rejectedCandidates += 1;
-      continue;
-    }
-
-    const aiNote = candidate.explanation.trim().length > 0 ? candidate.explanation.trim() : null;
-    locatedCandidates.push({
-      decision: candidate.decision,
-      category: candidate.category || "feature",
-      isExclusion: false,
-      title: candidate.title.trim() || candidate.quote,
-      quote: candidate.quote,
-      spans: [span],
-      reason: `Candidate quote located in original text: "${candidate.quote}".`,
-      flags: [],
-      followUp: null,
-      source: "ai",
-      aiNote
-    });
-  }
-
-  // 3. Segment and detect cues, then run Check B / vague / exclusion checks on AI candidates.
-  const sentences = segmentText(text);
-  const cues = detectCues(text, sentences);
-  const flaggedAiCandidates = evaluateAiCandidates(text, sentences, cues, locatedCandidates);
-
-  // 4 & 5. Apply the 7 existing label rules (AI never sets a label).
-  const aiItems = labelCandidates(flaggedAiCandidates).map((item) => ({
-    ...item,
-    source: "ai" as const
-  }));
-
-  // 6. Run rules-only extraction and merge union of items.
-  const rulesExtracted = extractAll(text, sentences, cues);
-  const rulesQuoteChecked = runQuoteCheck(text, rulesExtracted);
-  const rulesFlagged = applyMeaningFlags(text, sentences, cues, rulesQuoteChecked.candidates);
-  const rulesItems = labelCandidates(rulesFlagged);
-
-  const mergedItems: Item[] = rulesItems.map((item) => ({ ...item }));
-
-  for (const aiItem of aiItems) {
-    const matchingRulesItem = mergedItems.find(
-      (r) => r.source === "rules" && r.decision === aiItem.decision && spanListsOverlap(r.spans, aiItem.spans)
-    );
-
-    if (matchingRulesItem) {
-      if (aiItem.aiNote && matchingRulesItem.aiNote === null) {
-        matchingRulesItem.aiNote = aiItem.aiNote;
-      }
-      continue;
-    }
-
-    const duplicateAiItem = mergedItems.find(
-      (m) => m.source === "ai" && m.decision === aiItem.decision && spanListsOverlap(m.spans, aiItem.spans)
-    );
-    if (duplicateAiItem) {
-      if (aiItem.aiNote && duplicateAiItem.aiNote === null) {
-        duplicateAiItem.aiNote = aiItem.aiNote;
-      }
-      continue;
-    }
-
-    mergedItems.push(aiItem);
-  }
-
-  // Reassign sequential deterministic IDs after merging.
-  mergedItems.sort((a, b) => (a.spans[0]?.start ?? 0) - (b.spans[0]?.start ?? 0));
-  const indexedMerged: Item[] = mergedItems.map((item, idx) => ({
-    ...item,
-    id: `I${idx + 1}`
-  }));
-
-  // 7. Quote check across ALL quoted items (enforce Invariant I6).
-  let totalDowngraded = rulesQuoteChecked.downgraded;
-  const quoteVerifiedMerged = indexedMerged.map((item) => {
-    if (item.quote === null) {
-      return item;
-    }
-    if (!verifyItemQuote(text, item)) {
-      totalDowngraded += 1;
-      return {
-        ...item,
-        label: "unclear" as const,
-        isExclusion: false,
-        reason: "Quote check failed after merge; downgraded to Unclear."
-      };
-    }
-    return item;
+  // 2–7. Shared exact-quote candidate verification, Check B cues, 7 label rules, and merge.
+  const extracted = extractItemsForSourceText(text, {
+    textId: "request",
+    origin: "client_request",
+    candidates
   });
 
-  // 8. Missing-decision pass (rules-only over final merged items).
-  const finalItems = addMissingDecisions(quoteVerifiedMerged);
+  // 8. Missing-decision pass and deterministic Guess-Risk evaluation.
+  const finalItems = applyRiskRanking(addMissingDecisions(extracted.items));
 
   // 9. Questions, counts, and notices.
   return finalizeResult(
     text,
     "ai_assisted",
     finalItems,
-    rulesExtracted,
-    totalDowngraded,
-    rejectedCandidates
+    extracted.rulesExtracted,
+    extracted.downgraded,
+    extracted.rejectedCandidates
   );
 }

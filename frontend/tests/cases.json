@@ -76,5 +76,16 @@
   { "id": "T25", "pending": true },
   { "id": "T26", "pending": true },
   { "id": "T27", "pending": true },
-  { "id": "T28", "pending": true }
+  { "id": "T28", "pending": true },
+  { "id": "RK01", "group": "risk", "pending": true },
+  { "id": "RK02", "group": "risk", "pending": true },
+  { "id": "RK03", "group": "risk", "pending": true },
+  { "id": "RP01", "group": "reply", "pending": true },
+  { "id": "RP02", "group": "reply", "pending": true },
+  { "id": "RP03", "group": "reply", "pending": true },
+  { "id": "CH01", "group": "change", "pending": true },
+  { "id": "CH02", "group": "change", "pending": true },
+  { "id": "CH03", "group": "change", "pending": true },
+  { "id": "CH04", "group": "change", "pending": true },
+  { "id": "CH05", "group": "change", "pending": true }
 ]

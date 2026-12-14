@@ -117,7 +117,8 @@ export function labelCandidates(candidates: FlaggedCandidate[]): Item[] {
       source: candidate.source ?? "rules",
       aiNote: candidate.aiNote ?? null,
       note: "",
-      dismissed: false
+      dismissed: false,
+      risk: null
     };
   });
 }
