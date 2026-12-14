@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "./Button";
 
 interface CopyButtonProps {
   text: string;
   label: string;
   buttonId?: string;
+  onCopyFeedback?: (copied: boolean, label: string) => void;
 }
 
 /**
- * Copies plain text using navigator.clipboard with an offscreen textarea fallback,
- * announcing status changes politely for screen readers.
+ * Copies plain text using `navigator.clipboard` in a secure context, falling back
+ * to a hidden `<textarea>` selection copy and telling the user to press Ctrl/Cmd+C if blocked.
  */
-export function CopyButton({ text, label, buttonId }: CopyButtonProps) {
+export function CopyButton({ text, label, buttonId, onCopyFeedback }: CopyButtonProps) {
   const [statusMessage, setStatusMessage] = useState<string>("");
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      if (timerRef.current !== null) {
+      if (timerRef.current !== null && typeof window !== "undefined") {
         window.clearTimeout(timerRef.current);
       }
     };
@@ -24,6 +26,9 @@ export function CopyButton({ text, label, buttonId }: CopyButtonProps) {
 
   function announce(msg: string) {
     setStatusMessage(msg);
+    if (typeof window === "undefined") {
+      return;
+    }
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
@@ -33,14 +38,26 @@ export function CopyButton({ text, label, buttonId }: CopyButtonProps) {
   }
 
   async function handleCopy() {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    if (
+      typeof window !== "undefined" &&
+      window.isSecureContext &&
+      typeof navigator !== "undefined" &&
+      navigator.clipboard?.writeText
+    ) {
       try {
         await navigator.clipboard.writeText(text);
         announce("Copied");
+        onCopyFeedback?.(true, label);
         return;
       } catch {
-        // Fall through to legacy selection copy fallback below.
+        // Fall through to hidden textarea selection fallback below.
       }
+    }
+
+    if (typeof document === "undefined") {
+      announce("Press Ctrl/Cmd+C to copy manually.");
+      onCopyFeedback?.(false, label);
+      return;
     }
 
     try {
@@ -53,37 +70,31 @@ export function CopyButton({ text, label, buttonId }: CopyButtonProps) {
       helper.select();
       const copied = document.execCommand("copy");
       document.body.removeChild(helper);
-      announce(copied ? "Copied" : "Select the text and copy it manually.");
+      if (copied) {
+        announce("Copied");
+      } else {
+        announce("Press Ctrl/Cmd+C to copy manually.");
+      }
+      onCopyFeedback?.(copied, label);
     } catch {
-      announce("Select the text and copy it manually.");
+      announce("Press Ctrl/Cmd+C to copy manually.");
+      onCopyFeedback?.(false, label);
     }
   }
 
   return (
     <div className="copy-control">
-      <button
+      <Button
         id={buttonId}
-        type="button"
-        className="btn btn-secondary"
+        variant="secondary"
+        size="sm"
+        icon="copy"
         onClick={() => {
           void handleCopy();
         }}
       >
-        <svg
-          className="btn-icon"
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          aria-hidden="true"
-        >
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
-        <span>{label}</span>
-      </button>
+        {label}
+      </Button>
       <span className="copy-status" role="status" aria-live="polite">
         {statusMessage}
       </span>

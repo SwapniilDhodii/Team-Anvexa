@@ -1,5 +1,5 @@
-// VERIFY BEFORE LAUNCH: Confirm that BriefReady server logs, hosting, and
-// Google Gemini API configuration do not store or retain pasted client text.
+// VERIFY BEFORE LAUNCH: Confirm that BriefReady server logs, hosting disk persistence,
+// and Google Gemini API configuration match these deployment disclosures ([TEAM TO CONFIRM]).
 export function PrivacyNote() {
   return (
     <aside className="privacy-strip" aria-label="Privacy and draft notice">
@@ -9,11 +9,14 @@ export function PrivacyNote() {
         </svg>
       </div>
       <p className="privacy-line">
-        To use AI-assisted extraction, your request text is sent to the BriefReady
-        server and then to Google&apos;s Gemini API. BriefReady does not store it.
-        If AI is unavailable, a rules-only check runs in your browser and nothing
-        is sent. Do not paste confidential information you are not allowed to
-        share. This is a working draft, not a contract.
+        To use AI-assisted extraction and conversation, your request, reply, message,
+        conversation history, and optional brief text is sent to the BriefReady server
+        and then to Google&apos;s Gemini API. Nothing is stored on the server or in browser
+        storage, and refreshing clears the session. If AI is unavailable, a rules-only
+        check runs in your browser and nothing is sent. Do not paste confidential
+        information you are not allowed to share. Risk levels, reply matches and change
+        findings are rule-based suggestions for you to review. This is a working draft,
+        not a contract.
       </p>
     </aside>
   );
