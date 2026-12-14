@@ -59,7 +59,8 @@ export function addMissingDecisions(items: Item[]): Item[] {
       source: "rules",
       aiNote: null,
       note: "",
-      dismissed: false
+      dismissed: false,
+      risk: null
     });
     nextIndex += 1;
   }

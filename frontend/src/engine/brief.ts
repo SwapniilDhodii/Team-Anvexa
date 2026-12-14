@@ -1,5 +1,12 @@
 import { QUESTION_GREETING } from "../data/questionTemplates";
-import type { AnalysisResult, DecisionId, Item, Origin, Question } from "./types";
+import type {
+  AnalysisResult,
+  ChangeFinding,
+  DecisionId,
+  Item,
+  Origin,
+  Question
+} from "./types";
 
 export const UNRESOLVED_VALUE = "To be confirmed";
 export const NO_EXCLUSIONS_VALUE = "None stated";
@@ -8,6 +15,24 @@ export const NO_EXCLUSIONS_VALUE = "None stated";
 // Default chosen per Section 8 & team review: include user-edited Confirmed values
 // and mark them with "(set by you)".
 export const USER_EDIT_TAG = "(set by you)";
+export const CLIENT_REPLY_TAG = "(From client reply)";
+export const CLIENT_FOLLOWUP_TAG = "(Changed after baseline)";
+export const AI_SUGGESTION_BRIEF_TAG = "(set by you, from an AI suggestion)";
+
+export function getOriginLabel(origin: Origin): string {
+  switch (origin) {
+    case "user_edit":
+      return "Set by you";
+    case "client_reply":
+      return "From client reply";
+    case "client_followup":
+      return "Changed after baseline";
+    case "ai_suggestion":
+      return "AI suggestion, accepted by you";
+    case "client_request":
+      return "From client request";
+  }
+}
 
 export interface BriefField {
   key: string;
@@ -27,6 +52,18 @@ export interface BriefDocument {
     quote: string;
     reason: string;
     origin: Origin;
+  }>;
+  changesSinceBaseline: Array<{
+    id: string;
+    decision: string;
+    title: string;
+    quote: string | null;
+  }>;
+  acceptedAiSuggestions?: Array<{
+    id: string;
+    decision: string;
+    title: string;
+    reason: string;
   }>;
 }
 
@@ -88,16 +125,26 @@ function formatConfirmedItemValue(item: Item): string {
       ? item.note.trim()
       : item.title;
 
-  return item.origin === "user_edit" ? `${baseValue} ${USER_EDIT_TAG}` : baseValue;
+  if (item.origin === "user_edit") {
+    return `${baseValue} ${USER_EDIT_TAG}`;
+  }
+  if (item.origin === "client_reply") {
+    return `${baseValue} ${CLIENT_REPLY_TAG}`;
+  }
+  if (item.origin === "client_followup") {
+    return `${baseValue} ${CLIENT_FOLLOWUP_TAG}`;
+  }
+  return baseValue;
 }
 
 function buildDecisionField(spec: BriefFieldSpec, activeItems: Item[]): BriefField {
-  // Strictly allow Confirmed, non-exclusion items only (Section 10 / Safety S2).
+  // Strictly allow Confirmed, non-exclusion, non-ai_suggestion items only (Section 10 / Safety S2 / I10).
   const confirmedItems = activeItems.filter(
     (item) =>
       item.decision === spec.decision &&
       item.label === "confirmed" &&
-      !item.isExclusion
+      !item.isExclusion &&
+      item.origin !== "ai_suggestion"
   );
 
   if (confirmedItems.length === 0) {
@@ -123,7 +170,10 @@ function buildDecisionField(spec: BriefFieldSpec, activeItems: Item[]): BriefFie
 
 function buildExcludedField(activeItems: Item[]): BriefField {
   const exclusions = activeItems.filter(
-    (item) => item.label === "confirmed" && item.isExclusion
+    (item) =>
+      item.label === "confirmed" &&
+      item.isExclusion &&
+      item.origin !== "ai_suggestion"
   );
 
   if (exclusions.length === 0) {
@@ -150,8 +200,12 @@ function buildExcludedField(activeItems: Item[]): BriefField {
 /**
  * Builds the structured draft brief from Confirmed items only (Section 10).
  * Every unresolved field is set to exactly "To be confirmed".
+ * Optional `acceptedFindings` filters strictly to `status === "accepted"` and confirmed items.
  */
-export function buildBriefDocument(result: AnalysisResult): BriefDocument {
+export function buildBriefDocument(
+  result: AnalysisResult,
+  acceptedFindings?: ChangeFinding[]
+): BriefDocument {
   const activeItems = result.items.filter((item) => !item.dismissed);
 
   const fields: BriefField[] = [
@@ -161,7 +215,7 @@ export function buildBriefDocument(result: AnalysisResult): BriefDocument {
   ];
 
   const unclearItems = activeItems
-    .filter((item) => item.label === "unclear")
+    .filter((item) => item.label === "unclear" && item.origin !== "ai_suggestion")
     .map((item) => ({
       id: item.id,
       quote: item.quote ?? item.title,
@@ -169,24 +223,79 @@ export function buildBriefDocument(result: AnalysisResult): BriefDocument {
       origin: item.origin
     }));
 
+  const acceptedAiSuggestions = activeItems
+    .filter((item) => item.origin === "ai_suggestion")
+    .map((item) => ({
+      id: item.id,
+      decision: DECISION_DISPLAY_NAMES[item.decision],
+      title: item.title,
+      reason: item.reason
+    }));
+
+  // Only confirmed changes sourced from accepted follow-up messages appear under Changes since baseline (S2).
+  const acceptedFollowupItems = activeItems.filter(
+    (item) => item.origin === "client_followup" && item.label === "confirmed"
+  );
+  const changesSinceBaseline =
+    acceptedFindings !== undefined
+      ? acceptedFindings
+          .filter((f) => f.status === "accepted" && f.newItem.label === "confirmed")
+          .map((f) => ({
+            id: f.id,
+            decision: DECISION_DISPLAY_NAMES[f.newItem.decision],
+            title: f.newItem.title,
+            quote: f.newItem.quote
+          }))
+      : acceptedFollowupItems.map((item) => ({
+          id: item.id,
+          decision: DECISION_DISPLAY_NAMES[item.decision],
+          title: item.title,
+          quote: item.quote
+        }));
+
+  const hasReply = activeItems.some((item) => item.origin === "client_reply");
+  const hasFollowup = activeItems.some((item) => item.origin === "client_followup");
+  const sourceParts = ["pasted client request"];
+  if (hasReply) {
+    sourceParts.push("accepted client replies");
+  }
+  if (hasFollowup) {
+    sourceParts.push("accepted follow-up changes");
+  }
+
   return {
     header: "PROJECT BRIEF (working draft, not a contract)",
-    sourceLine: "Source: pasted client request",
+    sourceLine: `Source: ${sourceParts.join(", ")}`,
     fields,
-    unclearItems
+    unclearItems,
+    changesSinceBaseline,
+    acceptedAiSuggestions
   };
 }
 
 /**
  * Formats the draft brief as clean, copy-ready plain text (Section 10).
  */
-export function buildBriefText(result: AnalysisResult): string {
-  const doc = buildBriefDocument(result);
+export function buildBriefText(
+  result: AnalysisResult,
+  acceptedFindings?: ChangeFinding[]
+): string {
+  const doc = buildBriefDocument(result, acceptedFindings);
   const lines: string[] = [doc.header, doc.sourceLine, ""];
 
   for (const field of doc.fields) {
     const paddedLabel = `${field.label}:`.padEnd(20, " ");
     lines.push(`${paddedLabel}${field.value}`);
+  }
+
+  if (doc.changesSinceBaseline.length > 0) {
+    lines.push("");
+    lines.push("Changes since baseline:");
+    for (const change of doc.changesSinceBaseline) {
+      lines.push(
+        `- ${change.decision}: ${change.title}${change.quote ? ` (Quote: "${change.quote}")` : ""}`
+      );
+    }
   }
 
   lines.push("");
@@ -196,8 +305,25 @@ export function buildBriefText(result: AnalysisResult): string {
     lines.push("- None");
   } else {
     for (const item of doc.unclearItems) {
-      const editTag = item.origin === "user_edit" ? ` ${USER_EDIT_TAG}` : "";
-      lines.push(`- "${item.quote}" (${item.reason})${editTag}`);
+      const originTag =
+        item.origin === "user_edit"
+          ? ` ${USER_EDIT_TAG}`
+          : item.origin === "client_reply"
+            ? ` ${CLIENT_REPLY_TAG}`
+            : item.origin === "client_followup"
+              ? ` ${CLIENT_FOLLOWUP_TAG}`
+              : "";
+      lines.push(`- "${item.quote}" (${item.reason})${originTag}`);
+    }
+  }
+
+  if (doc.acceptedAiSuggestions && doc.acceptedAiSuggestions.length > 0) {
+    lines.push("");
+    lines.push("AI suggestions you accepted:");
+    for (const suggestion of doc.acceptedAiSuggestions) {
+      lines.push(
+        `- ${suggestion.decision}: ${suggestion.title} ${AI_SUGGESTION_BRIEF_TAG}`
+      );
     }
   }
 
