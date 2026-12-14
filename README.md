@@ -2,6 +2,8 @@
 
 > A brief that shows its holes instead of hiding them.
 
+**Live Project:** [https://team-anvexa.vercel.app/](https://team-anvexa.vercel.app/)
+
 BriefReady reviews raw website project requests from clients, verifies every claimed requirement against exact quotes in the original text, flags unclear or contradictory wording, prioritizes Guess-Risk questions, handles client replies and follow-up message changes, and supports an AI Conversation workspace with safe unapplied proposals alongside Level 3 accounts and saved briefs.
 
 ## Key Features
