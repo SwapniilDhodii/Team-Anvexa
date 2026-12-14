@@ -269,3 +269,378 @@ def test_oversized_request_body_rejected_with_422() -> None:
     )
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_extract_focus_decisions_optional_validated_and_filtered() -> None:
+    captured_focus: list[Any] = []
+
+    def extractor_with_focus(
+        _text: str,
+        _settings: Settings,
+        focus: list[str] | None,
+    ) -> list[Any]:
+        captured_focus.append(focus)
+        return [
+            {
+                "id": "c1",
+                "decision": "BUDGET",
+                "category": "budget",
+                "title": "$500",
+                "quote": "$500",
+                "explanation": "Budget stated.",
+            },
+            {
+                "id": "c2",
+                "decision": "STYLE",
+                "category": "style",
+                "title": "Modern",
+                "quote": "modern",
+                "explanation": "Style stated.",
+            },
+        ]
+
+    client = TestClient(create_app(settings=make_settings(), extractor=extractor_with_focus))
+
+    # Optional when omitted -> defaults to None (all decisions retained).
+    r_all = client.post("/api/extract", json={"text": "Build a modern website for $500."})
+    assert r_all.status_code == 200
+    assert captured_focus[-1] is None
+    assert len(r_all.json()["candidates"]) == 2
+    assert r_all.json()["dropped_count"] == 0
+
+    # Valid focus_decisions filters out non-requested decisions.
+    r_focus = client.post(
+        "/api/extract",
+        json={
+            "text": "Build a modern website for $500.",
+            "focus_decisions": ["BUDGET", "DEADLINE"],
+        },
+    )
+    assert r_focus.status_code == 200
+    assert captured_focus[-1] == ["BUDGET", "DEADLINE"]
+    body = r_focus.json()
+    assert [c["decision"] for c in body["candidates"]] == ["BUDGET"]
+    assert body["dropped_count"] == 1
+
+    # Unknown decision id rejected cleanly with 422 INVALID_INPUT.
+    r_bad_decision = client.post(
+        "/api/extract",
+        json={
+            "text": "Build a modern website.",
+            "focus_decisions": ["UNKNOWN_DECISION"],
+        },
+    )
+    assert r_bad_decision.status_code == 422
+    assert r_bad_decision.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Empty focus_decisions rejected cleanly with 422 INVALID_INPUT.
+    r_empty_focus = client.post(
+        "/api/extract",
+        json={
+            "text": "Build a modern website.",
+            "focus_decisions": [],
+        },
+    )
+    assert r_empty_focus.status_code == 422
+    assert r_empty_focus.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_reply_focus_decisions_count_and_reply_length_limits() -> None:
+    client = TestClient(create_app(settings=make_settings(), extractor=fake_ok_extractor))
+
+    # Empty or whitespace-only reply rejected cleanly.
+    r_empty_reply = client.post(
+        "/api/extract",
+        json={"text": "   ", "focus_decisions": ["BUDGET"]},
+    )
+    assert r_empty_reply.status_code == 422
+    assert r_empty_reply.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Over-limit reply (20,001 chars) rejected cleanly.
+    r_long_reply = client.post(
+        "/api/extract",
+        json={"text": "a" * 20001, "focus_decisions": ["BUDGET"]},
+    )
+    assert r_long_reply.status_code == 422
+    assert r_long_reply.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Short 1-word valid reply ("soon") succeeds when focus_decisions is valid.
+    r_short_valid = client.post(
+        "/api/extract",
+        json={"text": "soon", "focus_decisions": ["DEADLINE"]},
+    )
+    assert r_short_valid.status_code == 200
+
+    # Too many focus_decisions entries (>20) rejected cleanly.
+    r_many_focus = client.post(
+        "/api/extract",
+        json={
+            "text": "Budget is $500.",
+            "focus_decisions": ["BUDGET"] * 21,
+        },
+    )
+    assert r_many_focus.status_code == 422
+    assert r_many_focus.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_chat_endpoint_returns_validated_reply_and_drops_invalid_proposals() -> None:
+    def fake_chat_extractor(_request_data: dict[str, Any], _settings: Settings) -> dict[str, Any]:
+        return {
+            "reply": "Based on the pasted request, launch timing is still unclear.",
+            "proposals": [
+                {
+                    "id": "p1",
+                    "kind": "add_question",
+                    "decision": "DEADLINE",
+                    "content": "What exact calendar date do you need the site launched?",
+                    "reason": "The message gave no launch date.",
+                    "relatedItemId": "i-deadline",
+                    "quote": None,
+                },
+                {
+                    "id": "",  # invalid blank id -> dropped
+                    "kind": "add_requirement",
+                    "content": "Should be dropped",
+                    "reason": "Missing id",
+                },
+                {
+                    "id": "p3",
+                    "kind": "unknown_kind",  # invalid kind -> dropped
+                    "content": "Bad kind",
+                    "reason": "Bad kind",
+                },
+            ],
+        }
+
+    client = TestClient(
+        create_app(settings=make_settings(), chat_extractor=fake_chat_extractor)
+    )
+    r = client.post(
+        "/api/chat",
+        json={
+            "original_text": "We need a restaurant website with an online menu.",
+            "findings": [
+                {
+                    "id": "i-deadline",
+                    "decision": "DEADLINE",
+                    "label": "missing",
+                    "title": "Launch date",
+                    "quote": None,
+                    "reason": "Not mentioned in the request.",
+                }
+            ],
+            "history": [{"role": "user", "text": "Hi"}],
+            "message": "What information is missing?",
+            "include_brief": False,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["reply"].startswith("Based on the pasted request")
+    assert len(body["proposals"]) == 1
+    assert body["proposals"][0]["id"] == "p1"
+    assert body["proposals"][0]["kind"] == "add_question"
+    assert body["dropped_proposals"] == 2
+
+
+def test_chat_endpoint_rejects_limit_breaches_without_truncating() -> None:
+    client = TestClient(
+        create_app(
+            settings=make_settings(rate_limit=50),
+            chat_extractor=lambda _req, _s: {"reply": "ok", "proposals": []},
+        )
+    )
+    base_finding = {
+        "id": "f1",
+        "decision": "DELIVERABLE",
+        "label": "confirmed",
+        "title": "Website",
+        "quote": "website",
+        "reason": "Confirmed deliverable.",
+    }
+
+    # Empty message -> 422 INVALID_INPUT
+    r_empty = client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "   "},
+    )
+    assert r_empty.status_code == 422
+    assert r_empty.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Message over 2,000 chars -> 422 INVALID_INPUT (rejected, not truncated)
+    r_msg_long = client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "x" * 2001},
+    )
+    assert r_msg_long.status_code == 422
+    assert r_msg_long.json()["error"]["code"] == "INVALID_INPUT"
+
+    # History over 20 turns -> 422 INVALID_INPUT
+    r_hist_count = client.post(
+        "/api/chat",
+        json={
+            "original_text": "Build a website.",
+            "findings": [],
+            "history": [{"role": "user", "text": "hi"} for _ in range(21)],
+            "message": "Check gaps",
+        },
+    )
+    assert r_hist_count.status_code == 422
+    assert r_hist_count.json()["error"]["code"] == "INVALID_INPUT"
+
+    # History turn over 2,000 chars -> 422 INVALID_INPUT
+    r_hist_turn_long = client.post(
+        "/api/chat",
+        json={
+            "original_text": "Build a website.",
+            "findings": [],
+            "history": [{"role": "user", "text": "y" * 2001}],
+            "message": "Check gaps",
+        },
+    )
+    assert r_hist_turn_long.status_code == 422
+    assert r_hist_turn_long.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Findings over 60 -> 422 INVALID_INPUT
+    r_findings_many = client.post(
+        "/api/chat",
+        json={
+            "original_text": "Build a website.",
+            "findings": [{**base_finding, "id": f"f{i}"} for i in range(61)],
+            "history": [],
+            "message": "Check gaps",
+        },
+    )
+    assert r_findings_many.status_code == 422
+    assert r_findings_many.json()["error"]["code"] == "INVALID_INPUT"
+
+    # original_text or brief_text over 20,000 chars -> 422 INVALID_INPUT
+    r_orig_long = client.post(
+        "/api/chat",
+        json={"original_text": "z" * 20001, "findings": [], "history": [], "message": "Check gaps"},
+    )
+    assert r_orig_long.status_code == 422
+    assert r_orig_long.json()["error"]["code"] == "INVALID_INPUT"
+
+    r_brief_long = client.post(
+        "/api/chat",
+        json={
+            "original_text": "Build a website.",
+            "findings": [],
+            "history": [],
+            "message": "Review my brief",
+            "include_brief": True,
+            "brief_text": "b" * 20001,
+        },
+    )
+    assert r_brief_long.status_code == 422
+    assert r_brief_long.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_chat_endpoint_maps_unconfigured_timeout_and_bad_response() -> None:
+    unconfigured_client = TestClient(create_app(settings=make_settings(api_key="")))
+    r_unconf = unconfigured_client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "Explain"},
+    )
+    assert r_unconf.status_code == 503
+    assert r_unconf.json()["error"]["code"] == "CONFIG_MISSING"
+
+    def timeout_chat(_req: dict[str, Any], _s: Settings) -> dict[str, Any]:
+        raise BackendError(504, "AI_TIMEOUT", "The AI took too long.")
+
+    timeout_client = TestClient(create_app(settings=make_settings(), chat_extractor=timeout_chat))
+    r_timeout = timeout_client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "Explain"},
+    )
+    assert r_timeout.status_code == 504
+    assert r_timeout.json()["error"]["code"] == "AI_TIMEOUT"
+
+    bad_client = TestClient(
+        create_app(settings=make_settings(), chat_extractor=lambda _req, _s: {"bad": True})
+    )
+    r_bad = bad_client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "Explain"},
+    )
+    assert r_bad.status_code == 502
+    assert r_bad.json()["error"]["code"] == "AI_BAD_RESPONSE"
+
+
+def test_chat_endpoint_allows_full_bounded_payload_caps_5_proposals_and_enforces_cors_and_rate_limit() -> None:
+    def fake_six_proposals(_req: dict[str, Any], _s: Settings) -> dict[str, Any]:
+        return {
+            "reply": "Reviewed all findings.",
+            "proposals": [
+                {
+                    "id": f"p{i}",
+                    "kind": "add_question",
+                    "decision": "DEADLINE",
+                    "content": f"Question {i}?",
+                    "reason": "Missing detail.",
+                    "relatedItemId": None,
+                    "quote": None,
+                }
+                for i in range(6)
+            ],
+        }
+
+    client = TestClient(
+        create_app(
+            settings=make_settings(origins=["http://localhost:5173"], rate_limit=2),
+            chat_extractor=fake_six_proposals,
+        )
+    )
+
+    # Full 20-turn + 20k original_text + 20k brief_text succeeds under 256 KB cap and caps proposals at 5.
+    r_full = client.post(
+        "/api/chat",
+        json={
+            "original_text": "w" * 20000,
+            "findings": [],
+            "history": [
+                {"role": "user" if i % 2 == 0 else "assistant", "text": "h" * 2000}
+                for i in range(20)
+            ],
+            "message": "Review my brief",
+            "include_brief": True,
+            "brief_text": "b" * 20000,
+        },
+    )
+    assert r_full.status_code == 200
+    assert len(r_full.json()["proposals"]) == 5
+    assert r_full.json()["dropped_proposals"] == 1
+
+    # CORS allows configured origin on /api/chat
+    cors_ok = client.options(
+        "/api/chat",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert cors_ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    # Rate limit enforced cleanly on 3rd POST within the minute (1st already succeeded above).
+    r_second = client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "Next"},
+    )
+    assert r_second.status_code == 200
+    r_limited = client.post(
+        "/api/chat",
+        json={"original_text": "Build a website.", "findings": [], "history": [], "message": "Third"},
+    )
+    assert r_limited.status_code == 429
+    assert r_limited.json()["error"]["code"] == "RATE_LIMITED"
+
+    # Oversized body above 256 KB rejected cleanly before validation without echoing body.
+    huge_chat = '{"original_text":"' + ("a" * 270000) + '"}'
+    r_huge = client.post(
+        "/api/chat",
+        content=huge_chat,
+        headers={"Content-Type": "application/json"},
+    )
+    assert r_huge.status_code == 422
+    assert r_huge.json()["error"]["code"] == "INVALID_INPUT"

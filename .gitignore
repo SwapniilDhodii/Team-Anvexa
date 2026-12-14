@@ -22,6 +22,8 @@ Thumbs.db
 .vscode/
 .idea/
 
+backend/data/
+*.sqlite3
 /*.md
 !README.md
 backend/README-backend.md
