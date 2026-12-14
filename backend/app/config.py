@@ -10,6 +10,8 @@ load_dotenv(_BACKEND_DIR / ".env", override=False)
 MAX_INPUT_CHARS = 20000
 MAX_CANDIDATES = 40
 MAX_REQUEST_BYTES = 65536
+MAX_CHAT_REQUEST_BYTES = 262144
+MAX_PROJECT_REQUEST_BYTES = 524288
 INVALID_INPUT_LENGTH_MESSAGE = (
     f"Request text must be between 1 and {MAX_INPUT_CHARS:,} non-whitespace characters."
 )
@@ -35,6 +37,15 @@ def _parse_positive_int(raw: str, default: int) -> int:
         return default
 
 
+def _parse_bool(raw: str, default: bool) -> bool:
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
 @dataclass(frozen=True)
 class Settings:
     gemini_api_key: str
@@ -43,6 +54,13 @@ class Settings:
     ai_timeout_seconds: float
     rate_limit_per_minute: int
     max_request_bytes: int = MAX_REQUEST_BYTES
+    max_chat_request_bytes: int = MAX_CHAT_REQUEST_BYTES
+    max_project_request_bytes: int = MAX_PROJECT_REQUEST_BYTES
+    database_path: str = ":memory:"
+    session_cookie_name: str = "briefready_session"
+    session_cookie_secure: bool = True
+    session_ttl_seconds: int = 604800
+    auth_rate_limit_per_minute: int = 10
 
     @property
     def is_ai_configured(self) -> bool:
@@ -51,6 +69,18 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    default_db_path = str(_BACKEND_DIR / "data" / "briefready.sqlite3")
+    raw_db_path = os.environ.get("DATABASE_PATH", "").strip()
+    if raw_db_path == ":memory:":
+        resolved_db_path = ":memory:"
+    elif raw_db_path:
+        candidate = Path(raw_db_path)
+        resolved_db_path = str(
+            candidate if candidate.is_absolute() else (_BACKEND_DIR / candidate).resolve()
+        )
+    else:
+        resolved_db_path = default_db_path
+
     return Settings(
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
         gemini_model=os.environ.get("GEMINI_MODEL", "").strip(),
@@ -60,5 +90,19 @@ def load_settings() -> Settings:
         ),
         rate_limit_per_minute=_parse_positive_int(
             os.environ.get("RATE_LIMIT_PER_MINUTE", "30"), 30
+        ),
+        database_path=resolved_db_path,
+        session_cookie_secure=_parse_bool(
+            os.environ.get("SESSION_COOKIE_SECURE", "true"), True
+        ),
+        session_ttl_seconds=max(
+            300,
+            min(
+                2592000,
+                _parse_positive_int(os.environ.get("SESSION_TTL_SECONDS", "604800"), 604800),
+            ),
+        ),
+        auth_rate_limit_per_minute=_parse_positive_int(
+            os.environ.get("AUTH_RATE_LIMIT_PER_MINUTE", "10"), 10
         ),
     )

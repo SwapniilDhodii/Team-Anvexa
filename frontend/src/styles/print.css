@@ -1,0 +1,71 @@
+@page {
+  margin: 16mm;
+}
+
+@media print {
+  body {
+    background-color: var(--surface) !important;
+    color: var(--ink) !important;
+  }
+
+  .skip-link,
+  .br-sidebar,
+  .br-sidebar-drawer-backdrop,
+  .br-topbar,
+  .br-tabbar-wrap,
+  .br-screen-header,
+  .br-flow-footer,
+  .br-tabs-outer,
+  .br-notice,
+  .br-banner,
+  .br-btn,
+  .br-icon-btn,
+  .br-segmented,
+  dialog.br-dialog,
+  .br-no-print,
+  .copy-control {
+    display: none !important;
+  }
+
+  .br-shell,
+  .br-shell-body,
+  .br-main,
+  .br-screen-body,
+  .br-panel,
+  .br-card,
+  .br-brief-preview-paper,
+  .br-print-brief {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-width: 100% !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: var(--surface) !important;
+  }
+
+  .br-print-header {
+    margin-bottom: var(--space-4);
+    padding-bottom: var(--space-2);
+    border-bottom: var(--border-width) solid var(--border-ui);
+  }
+
+  .br-print-row,
+  .br-brief-preview-row {
+    display: grid !important;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: var(--border-width) solid var(--line);
+    break-inside: avoid;
+  }
+
+  .br-textarea {
+    border: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+}

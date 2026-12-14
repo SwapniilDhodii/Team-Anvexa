@@ -1,5 +1,6 @@
 import { CLIENT_EXTRACT_TIMEOUT_MS } from "../constants";
-import type { Candidate } from "../engine/types";
+import type { Candidate, DecisionId } from "../engine/types";
+import { validateMessageInput, validateReplyInput, type ValidationResult } from "../engine/validate";
 
 export type ExtractErrorCode =
   | "CONFIG_MISSING"
@@ -84,6 +85,7 @@ interface ExtractOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   baseUrl?: string;
+  focusDecisions?: DecisionId[];
 }
 
 /**
@@ -124,12 +126,17 @@ export async function extractCandidatesFromBackend(
   }, timeoutMs);
 
   try {
+    const requestPayload: { text: string; focus_decisions?: DecisionId[] } = { text };
+    if (options.focusDecisions && options.focusDecisions.length > 0) {
+      requestPayload.focus_decisions = Array.from(new Set(options.focusDecisions));
+    }
+
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(requestPayload),
       signal: controller.signal
     });
 
@@ -203,4 +210,48 @@ export async function extractCandidatesFromBackend(
       options.signal.removeEventListener("abort", onExternalAbort);
     }
   }
+}
+
+async function extractValidatedFromBackend(
+  text: string,
+  validator: (raw: string) => ValidationResult,
+  options: ExtractOptions = {}
+): Promise<ExtractClientResult> {
+  const validation = validator(text);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      message: validation.message ?? "Invalid input."
+    };
+  }
+
+  return extractCandidatesFromBackend(text, options);
+}
+
+/**
+ * Sends a validated client reply with unique focus_decisions to `/api/extract`.
+ * Never invokes fetch when the reply fails empty or 20,000-char validation.
+ */
+export async function extractReplyCandidatesFromBackend(
+  replyText: string,
+  focusDecisions: DecisionId[],
+  options: Omit<ExtractOptions, "focusDecisions"> = {}
+): Promise<ExtractClientResult> {
+  const uniqueDecisions = Array.from(new Set(focusDecisions));
+  return extractValidatedFromBackend(replyText, validateReplyInput, {
+    ...options,
+    focusDecisions: uniqueDecisions.length > 0 ? uniqueDecisions : undefined
+  });
+}
+
+/**
+ * Sends a validated follow-up client message to `/api/extract`.
+ * Never invokes fetch when the message fails empty or 20,000-char validation.
+ */
+export async function extractMessageCandidatesFromBackend(
+  messageText: string,
+  options: Omit<ExtractOptions, "focusDecisions"> = {}
+): Promise<ExtractClientResult> {
+  return extractValidatedFromBackend(messageText, validateMessageInput, options);
 }

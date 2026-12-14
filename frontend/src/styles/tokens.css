@@ -1,0 +1,186 @@
+/*
+ * BriefReady Part D Design Tokens
+ * Light mode only (no dark mode). System font stack only. Zero external assets.
+ *
+ * Verified WCAG 2.2 AA Contrast Ratios (relative luminance):
+ * - --ink (#14213D) on --bg (#FBF7F1):             14.97:1 (>= 4.5:1) PASS
+ * - --ink (#14213D) on --surface (#FFFFFF):        15.97:1 (>= 4.5:1) PASS
+ * - --surface-subtle (#F7F2EA)
+ * - --ink (#14213D) on --surface-subtle (#F7F2EA): 14.37:1 (>= 4.5:1) PASS
+ * - --ink-muted (#5B6478) on --bg (#FBF7F1):        5.56:1 (>= 4.5:1) PASS
+ * - --ink-muted (#5B6478) on --surface (#FFFFFF):   5.93:1 (>= 4.5:1) PASS
+ * - --ink-inverse (#FFFFFF) on --navy (#14213D):   15.97:1 (>= 4.5:1) PASS
+ * - --sidebar-muted (#CBD5E1) on --navy (#14213D): 10.76:1 (>= 4.5:1) PASS
+ * - --ink-inverse (#FFFFFF) on --accent (#C24A08):  4.91:1 (>= 4.5:1) PASS [adjusted from #D9560B 3.97:1]
+ * - --ink-inverse (#FFFFFF) on --accent-hover (#B54404): 5.54:1 (>= 4.5:1) PASS
+ * - --accent (#C24A08) on --surface (#FFFFFF):      4.91:1 (>= 4.5:1) PASS
+ * - --accent (#C24A08) on --bg (#FBF7F1):           4.60:1 (>= 4.5:1) PASS
+ * - --accent (#C24A08) on --accent-tint (#FFF3EB):  4.51:1 (>= 4.5:1) PASS
+ * - --accent-bright (#F97316) on --navy (#14213D):  5.70:1 (>= 3.0:1) PASS
+ * - --border-ui (#91897E) on --bg (#FBF7F1):        3.23:1 (>= 3.0:1) PASS
+ * - --border-ui (#91897E) on --surface (#FFFFFF):   3.45:1 (>= 3.0:1) PASS
+ * - --focus-ring (#1D4ED8) on --surface (#FFFFFF):  6.70:1 (>= 3.0:1) PASS
+ * - --focus-ring-light (#93C5FD) on --navy (#14213D): 8.86:1 (>= 3.0:1) PASS
+ * - --confirmed-text (#166534) on --confirmed-bg (#ECFDF5): 6.77:1 (>= 4.5:1) PASS
+ * - --unclear-text (#92400E) on --unclear-bg (#FFFBEB):     6.84:1 (>= 4.5:1) PASS
+ * - --missing-text (#991B1B) on --missing-bg (#FEF2F2):     7.60:1 (>= 4.5:1) PASS
+ * - --risk-low-text (#374151) on --risk-low-bg (#F3F4F6):   9.37:1 (>= 4.5:1) PASS
+ * - --info-text (#1E40AF) on --info-bg (#EFF6FF):           8.01:1 (>= 4.5:1) PASS
+ * - --ink-inverse (#FFFFFF) on --danger (#B91C1C):          6.47:1 (>= 4.5:1) PASS
+ */
+
+:root {
+  /* Part D Primary Surface & Ink Palette */
+  --bg: #fbf7f1;
+  --surface: #ffffff;
+  --surface-subtle: #f7f2ea;
+  --ink: #14213d;
+  --ink-secondary: #2b364e;
+  --ink-muted: #5b6478;
+  --ink-inverse: #ffffff;
+  --line: #e7e1d6;
+  --border-ui: #91897e;
+
+  /* Navy Sidebar & Navigation Surface */
+  --navy: #14213d;
+  --navy-hover: #1d2d4f;
+  --navy-active: #273c69;
+  --sidebar-border: #2a3d66;
+  --sidebar-muted: #cbd5e1;
+
+  /* Brand Burnt-Orange Accent (WCAG 2.2 AA adjusted from #D9560B) */
+  --accent: #c24a08;
+  --accent-hover: #b54404;
+  --accent-tint: #fff3eb;
+  --accent-bright: #f97316;
+
+  /* Focus Indicators */
+  --focus-ring: #1d4ed8;
+  --focus-ring-light: #93c5fd;
+
+  /* Danger */
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+
+  /* Semantic Status & Verification Tokens (Confirmed / Unclear / Missing / Exclusion) */
+  --confirmed: #166534;
+  --confirmed-text: var(--confirmed);
+  --confirmed-bg: #ecfdf5;
+  --confirmed-border: #15803d;
+
+  --unclear: #92400e;
+  --unclear-text: var(--unclear);
+  --unclear-bg: #fffbeb;
+  --unclear-border: #b45309;
+
+  --missing: #991b1b;
+  --missing-text: var(--missing);
+  --missing-bg: #fef2f2;
+  --missing-border: #dc2626;
+
+  --exclusion-text: #3730a3;
+  --exclusion-bg: #eef2ff;
+  --exclusion-border: #4f46e5;
+
+  /* Risk Tiers */
+  --risk-high-text: #991b1b;
+  --risk-high-bg: #fef2f2;
+  --risk-high-border: #dc2626;
+
+  --risk-med-text: #92400e;
+  --risk-med-bg: #fffbeb;
+  --risk-med-border: #b45309;
+
+  --risk-low-text: #374151;
+  --risk-low-bg: #f3f4f6;
+  --risk-low-border: #6b7280;
+
+  /* Notices */
+  --info-bg: #eff6ff;
+  --info-text: #1e40af;
+  --info-border: #2563eb;
+
+  --success-bg: #ecfdf5;
+  --success-text: #166534;
+  --success-border: #15803d;
+
+  --warn-bg: #fffbeb;
+  --warn-text: #92400e;
+  --warn-border: #b45309;
+
+  --error-bg: #fef2f2;
+  --error-text: #991b1b;
+  --error-border: #dc2626;
+
+  /* System Font Stack & Type Scale (12 / 14 / 16 / 18 / 22 / 28 / 36) */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  --text-12: 0.75rem;
+  --text-14: 0.875rem;
+  --text-16: 1rem;
+  --text-18: 1.125rem;
+  --text-22: 1.375rem;
+  --text-28: 1.75rem;
+  --text-36: 2.25rem;
+  --leading-body: 1.5;
+  --leading-heading: 1.25;
+  --measure-reading: 70ch;
+
+  /* 4px Base Spacing Scale (4 / 8 / 12 / 16 / 24 / 32 / 48) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Radii & Borders (8px controls, 12px cards, pill reserved for small badges) */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-badge: 9999px;
+  --border-width: 1px;
+  --focus-width: 2px;
+
+  /* Subtle Surface Depth */
+  --shadow-card: 0 2px 8px rgba(20, 33, 61, 0.04);
+  --shadow-dialog: 0 12px 32px rgba(20, 33, 61, 0.16);
+  --backdrop-scrim: rgba(20, 33, 61, 0.45);
+  --tab-fade-end: rgba(255, 255, 255, 0);
+
+  /* Motion (150-200ms ease on hover/focus/tab transitions only) */
+  --duration-fast: 150ms;
+  --duration-base: 180ms;
+  --ease-standard: ease;
+
+  /* Layout Metrics */
+  --sidebar-width: 232px;
+  --target-min: 44px;
+  --content-max: 1400px;
+
+  /* Compatibility Aliases mapped purely to Part D tokens */
+  --bg-canvas: var(--bg);
+  --bg-surface: var(--surface);
+  --bg-subtle: var(--surface-subtle);
+  --bg-sidebar: var(--navy);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --text-inverse: var(--ink-inverse);
+  --accent-primary: var(--accent);
+  --accent-subtle: var(--accent-tint);
+  --border-subtle: var(--line);
+  --border-strong: var(--border-ui);
+  --leading-base: var(--leading-body);
+  --space-5: var(--space-6);
+  --space-10: var(--space-8);
+  --text-20: var(--text-22);
+  --text-24: var(--text-28);
+  --text-30: var(--text-36);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-pill: var(--radius-badge);
+  --shadow-sm: var(--shadow-card);
+  --shadow-md: var(--shadow-dialog);
+}
